@@ -1,3 +1,5 @@
+import { FluidSurface } from "../components/ui/FluidSurface";
+
 import {
   isRouteErrorResponse,
   Links,
@@ -9,12 +11,14 @@ import {
 
 import type { Route } from "./+types/root";
 import "./app.css";
-import {useEffect, useState} from "react";
+import { useEffect, useState } from "react";
+import { trackEvent } from "../lib/analytics";
 import {
-    getCurrentUser,
-    signIn as puterSignIn,
-    signOut as puterSignOut,
+  getCurrentUser,
+  signIn as puterSignIn,
+  signOut as puterSignOut,
 } from "../lib/puter.action";
+import { ToastProvider, useToast } from "../components/ui/Toast";
 
 export const links: Route.LinksFunction = () => [
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -31,15 +35,14 @@ export const links: Route.LinksFunction = () => [
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning={true}>
       <head>
-        <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <Meta />
-        <Links />
+        <meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta property="og:title" content="Roomify - AI-Powered Architectural Visualization" /><meta property="og:description" content="Transform floor plans into photorealistic 3D renders instantly with Roomify's advanced AI design environment." /><meta property="og:image" content="https://roomify.app/og-image.jpg" /><meta property="og:type" content="website" /><meta name="twitter:card" content="summary_large_image" /><meta name="twitter:title" content="Roomify - AI-Powered Architectural Visualization" /><meta name="twitter:description" content="Transform floor plans into photorealistic 3D renders instantly." /><Meta /><Links />
       </head>
-      <body>
-        {children}
+      <body suppressHydrationWarning={true}>
+        <ToastProvider>
+          {children}
+        </ToastProvider>
         <ScrollRestoration />
         <Scripts />
       </body>
@@ -48,51 +51,69 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 const DEFAULT_AUTH_STATE: AuthState = {
-    isSignedIn: false,
-    userName: null,
-    userId: null,
+  isSignedIn: false,
+  userName: null,
+  userId: null,
+}
+
+function GlobalChecks() {
+  const { addToast } = useToast();
+
+  useEffect(() => {
+    if (!import.meta.env.VITE_PUTER_WORKER_URL) {
+      addToast(
+        "Missing VITE_PUTER_WORKER_URL. History and saving will not work.",
+        "warning"
+      );
+    }
+  }, [addToast]);
+
+  return null;
 }
 
 export default function App() {
-    const [authState, setAuthState] = useState<AuthState>(DEFAULT_AUTH_STATE);
+  const [authState, setAuthState] = useState<AuthState>(DEFAULT_AUTH_STATE);
 
-    const refreshAuth = async () => {
-        try {
-            const user = await getCurrentUser();
+  const refreshAuth = async () => {
+    try {
+      const user = await getCurrentUser();
 
-            setAuthState({
-                isSignedIn: !!user,
-                userName: user?.username || null,
-                userId: user?.uuid || null,
-            });
+      setAuthState({
+        isSignedIn: !!user,
+        userName: user?.username || null,
+        userId: user?.uuid || null,
+      });
 
-            return !!user;
-        } catch {
-            setAuthState(DEFAULT_AUTH_STATE);
-            return false;
-        }
+      return !!user;
+    } catch {
+      setAuthState(DEFAULT_AUTH_STATE);
+      return false;
     }
+  }
 
-    useEffect(() => {
-        refreshAuth()
-    }, []);
+  useEffect(() => {
+    refreshAuth();
+  }, []);
 
-    const signIn = async () => {
-        await puterSignIn();
-        return await refreshAuth();
-    }
+  const signIn = async () => {
+    await puterSignIn();
+    return await refreshAuth();
+  }
 
-    const signOut = async () => {
-        puterSignOut();
-        return await refreshAuth();
-    }
+  const signOut = async () => {
+    puterSignOut();
+    return await refreshAuth();
+  }
+
 
   return (
-      <main className="min-h-screen bg-background text-foreground relative z-10">
-        <Outlet
-            context={{ ...authState, refreshAuth, signIn, signOut }}
-        />;
-      </main>
+    <main className="min-h-screen bg-background text-foreground relative z-10 selection:bg-primary/30">
+      <FluidSurface />
+      <GlobalChecks />
+      <Outlet
+        context={{ ...authState, refreshAuth, signIn, signOut }}
+      />
+    </main>
   )
 }
 
@@ -111,6 +132,17 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     details = error.message;
     stack = error.stack;
   }
+
+  // Log error to analytics
+  useEffect(() => {
+    if (error) {
+      trackEvent('app_crashed', {
+        message: message,
+        details: details,
+        stack: stack?.slice(0, 500) // Truncate stack
+      });
+    }
+  }, [error, message, details, stack]);
 
   return (
     <main className="pt-16 p-4 container mx-auto">

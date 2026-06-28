@@ -1,5 +1,5 @@
 import puter from "@heyputer/puter.js";
-import {ROOMIFY_RENDER_PROMPT} from "./constants";
+import { ROOMIFY_RENDER_PROMPT } from "./constants";
 
 export const fetchAsDataUrl = async (url: string): Promise<string> => {
   const response = await fetch(url);
@@ -19,29 +19,36 @@ export const fetchAsDataUrl = async (url: string): Promise<string> => {
 };
 
 export const generate3DView = async ({ sourceImage }: Generate3DViewParams) => {
-    const dataUrl = sourceImage.startsWith('data:')
-        ? sourceImage
-        : await fetchAsDataUrl(sourceImage);
+  const dataUrl = sourceImage.startsWith('data:')
+    ? sourceImage
+    : await fetchAsDataUrl(sourceImage);
 
-    const base64Data = dataUrl.split(',')[1];
-    const mimeType = dataUrl.split(';')[0].split(':')[1];
+  const base64Data = dataUrl.split(',')[1];
+  const mimeType = dataUrl.split(';')[0].split(':')[1];
 
-    if(!mimeType || !base64Data) throw new Error('Invalid source image payload');
+  if (!mimeType || !base64Data) throw new Error('Invalid source image payload');
 
-    const response = await puter.ai.txt2img(ROOMIFY_RENDER_PROMPT, {
-        provider: "gemini",
-        model: "gemini-2.5-flash-image-preview",
-        input_image: base64Data,
-        input_image_mime_type: mimeType,
-        ratio: { w: 1024, h: 1024 },
-    });
+  const TIMEOUT_MS = 60000; // 60 seconds
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("AI Request Timed Out")), TIMEOUT_MS)
+  );
 
-    const rawImageUrl = (response as HTMLImageElement).src ?? null;
+  const generatePromise = puter.ai.txt2img(ROOMIFY_RENDER_PROMPT, {
+    provider: "gemini",
+    model: "gemini-2.5-flash-image-preview",
+    input_image: base64Data,
+    input_image_mime_type: mimeType,
+    ratio: { w: 1024, h: 1024 },
+  });
 
-    if (!rawImageUrl) return { renderedImage: null, renderedPath: undefined };
+  const response = await Promise.race([generatePromise, timeoutPromise]);
 
-    const renderedImage = rawImageUrl.startsWith('data:')
+  const rawImageUrl = (response as HTMLImageElement).src ?? null;
+
+  if (!rawImageUrl) return { renderedImage: null, renderedPath: undefined };
+
+  const renderedImage = rawImageUrl.startsWith('data:')
     ? rawImageUrl : await fetchAsDataUrl(rawImageUrl);
 
-    return { renderedImage, renderedPath: undefined };
+  return { renderedImage, renderedPath: undefined };
 }
