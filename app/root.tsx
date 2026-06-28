@@ -19,6 +19,7 @@ import {
   signOut as puterSignOut,
 } from "../lib/puter.action";
 import { ToastProvider, useToast } from "../components/ui/Toast";
+import { PUTER_WORKER_URL } from "../lib/constants";
 
 export const links: Route.LinksFunction = () => [
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -60,7 +61,7 @@ function GlobalChecks() {
   const { addToast } = useToast();
 
   useEffect(() => {
-    if (!import.meta.env.VITE_PUTER_WORKER_URL) {
+    if (!PUTER_WORKER_URL) {
       addToast(
         "Missing VITE_PUTER_WORKER_URL. History and saving will not work.",
         "warning"
@@ -73,6 +74,7 @@ function GlobalChecks() {
 
 export default function App() {
   const [authState, setAuthState] = useState<AuthState>(DEFAULT_AUTH_STATE);
+  const { addToast } = useToast();
 
   const refreshAuth = async () => {
     try {
@@ -96,12 +98,32 @@ export default function App() {
   }, []);
 
   const signIn = async () => {
-    await puterSignIn();
-    return await refreshAuth();
+    try {
+      await puterSignIn();
+      const signedIn = await refreshAuth();
+      if (!signedIn) {
+        addToast(
+          "Login was not completed. If the popup did not open, please check if your Ad-blocker or Brave Shields is blocking puter.com.",
+          "warning"
+        );
+      }
+      return signedIn;
+    } catch (error) {
+      console.error("Puter login error:", error);
+      addToast(
+        "Puter Authentication failed. Please ensure third-party cookies are enabled and ad-blockers are disabled for this site.",
+        "error"
+      );
+      return false;
+    }
   }
 
   const signOut = async () => {
-    puterSignOut();
+    try {
+      puterSignOut();
+    } catch (e) {
+      console.error(e);
+    }
     return await refreshAuth();
   }
 
